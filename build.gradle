@@ -21,6 +21,7 @@ project(':core') {
     apply plugin: 'java-library'
     dependencies {
         api "com.badlogicgames.gdx:gdx:$gdxVersion"
+        api "com.badlogicgames.gdx:gdx-freetype:$gdxVersion"
     }
 }
 
@@ -29,7 +30,7 @@ project(':desktop') {
     dependencies {
         implementation project(':core')
         implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
-        ['gdx'].each { library ->
+        ['gdx', 'gdx-freetype'].each { library ->
             runtimeOnly "com.badlogicgames.gdx:${library}-platform:$gdxVersion:natives-desktop"
         }
     }
@@ -41,4 +42,14 @@ configure([project(':core'), project(':desktop')]) {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
     sourceSets.main.java.srcDirs = ['src']
+}
+
+project(':desktop') {
+    sourceSets.main.resources.srcDirs = ['../assets']
+}
+
+allprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
 }

@@ -6,8 +6,10 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
@@ -44,10 +46,7 @@ public final class FrontierLights extends ApplicationAdapter {
     @Override public void create() {
         shapes = new ShapeRenderer();
         batch = new SpriteBatch();
-        font = new BitmapFont();
-        font.getRegion().getTexture().setFilter(
-            com.badlogic.gdx.graphics.Texture.TextureFilter.Linear,
-            com.badlogic.gdx.graphics.Texture.TextureFilter.Linear);
+        font = createFont();
         Gdx.input.setCatchKey(Input.Keys.BACK, true);
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -68,6 +67,23 @@ public final class FrontierLights extends ApplicationAdapter {
         });
     }
 
+    private BitmapFont createFont() {
+        FreeTypeFontGenerator generator =
+            new FreeTypeFontGenerator(Gdx.files.internal("fonts/Montserrat.ttf"));
+        try {
+            FreeTypeFontGenerator.FreeTypeFontParameter style =
+                new FreeTypeFontGenerator.FreeTypeFontParameter();
+            style.size = 17;
+            style.characters +=
+                "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+            style.minFilter = Texture.TextureFilter.Linear;
+            style.magFilter = Texture.TextureFilter.Linear;
+            return generator.generateFont(style);
+        } finally {
+            generator.dispose();
+        }
+    }
+
     private void tap(float x, float y) {
         if (game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS) {
             if (inside(x, y, 132, 313, 296, 57)) {
@@ -85,16 +101,16 @@ public final class FrontierLights extends ApplicationAdapter {
         if (inside(x, y, 22, 79, 159, 49)) {
             buildKind = Defense.Kind.TURRET;
             selected = -1;
-            notice = "Tap an empty circle to place a turret.";
+            notice = "Нажмите на свободную площадку.";
         } else if (inside(x, y, 190, 79, 159, 49)) {
             buildKind = Defense.Kind.SLOW;
             selected = -1;
-            notice = "Pulse traps slow nearby robots.";
+            notice = "Ловушки замедляют роботов поблизости.";
         } else if (inside(x, y, 358, 79, 180, 49)) {
             if (selected >= 0) {
-                notice = game.upgrade(selected) ? "Defense upgraded." : "Upgrade unavailable.";
+                notice = game.upgrade(selected) ? "Улучшение установлено." : "Улучшение недоступно.";
             } else {
-                notice = game.repair() ? "Beacon repaired." : "Repair needs damage and 25 parts.";
+                notice = game.repair() ? "Маяк отремонтирован." : "Ремонт повреждённого маяка стоит 25 деталей.";
             }
         } else if (inside(x, y, 22, 18, 516, 46)) {
             notice = "";
@@ -106,7 +122,7 @@ public final class FrontierLights extends ApplicationAdapter {
                 float dy = PADS[i][1] - y;
                 if (dx * dx + dy * dy > 30 * 30) continue;
                 if (game.towers[i] == null) {
-                    notice = game.place(i, buildKind) ? "Defense built." : "Not enough parts.";
+                    notice = game.place(i, buildKind) ? "Установка готова." : "Не хватает деталей.";
                 }
                 selected = game.towers[i] == null ? -1 : i;
                 return;
@@ -261,33 +277,33 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     private void drawLabels() {
-        label("FRONTIER LIGHTS", 22, 782, 420, Align.left, 1.65f, INK);
-        label("HULL  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1.15f, INK);
-        label("PARTS  " + game.credits, 184, 741, 120, Align.left, 1.15f, GOLD);
-        label("WAVE  " + game.wave + "/" + Defense.WAVES,
+        label("ОГНИ РУБЕЖА", 22, 782, 420, Align.left, 1.65f, INK);
+        label("ПРОЧНОСТЬ  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1f, INK);
+        label("ДЕТАЛИ  " + game.credits, 184, 741, 120, Align.left, 1.15f, GOLD);
+        label("ВОЛНА  " + game.wave + "/" + Defense.WAVES,
             321, 741, 120, Align.left, 1.15f, INK);
-        label("BEACON", 467, 585, 100, Align.center, 1f, INK);
+        label("МАЯК", 467, 585, 100, Align.center, 1f, INK);
 
         if (game.phase == Defense.Phase.WAVE) {
-            label("PAUSE", 457, 767, 81, Align.center, 1f, INK);
-            label("DEFENSES ACTIVE", 22, 101, 516, Align.center, 1.4f, MINT);
-            label("Build and upgrade between waves", 22, 67, 516, Align.center, 1f, MUTED);
+            label("ПАУЗА", 457, 767, 81, Align.center, 1f, INK);
+            label("ИДЁТ ВОЛНА", 22, 101, 516, Align.center, 1.4f, MINT);
+            label("Стройте и улучшайте оборону между волнами.", 22, 67, 516, Align.center, 1f, MUTED);
             return;
         }
 
         if (game.phase != Defense.Phase.BUILD) return;
-        String help = notice.isEmpty() ? "Choose a defense, then tap an empty circle." : notice;
+        String help = notice.isEmpty() ? "Выберите установку и нажмите на свободную площадку." : notice;
         label(help, 22, 148, 516, Align.center, 1.05f, INK);
-        label("TURRET  45", 22, 110, 159, Align.center, 1.13f,
+        label("ТУРЕЛЬ  45", 22, 110, 159, Align.center, 1.13f,
             buildKind == Defense.Kind.TURRET ? SEA : INK);
-        label("TRAP  30", 190, 110, 159, Align.center, 1.13f,
+        label("ЛОВУШКА  30", 190, 110, 159, Align.center, 1.13f,
             buildKind == Defense.Kind.SLOW ? SEA : INK);
 
         Defense.Tower tower = selected < 0 ? null : game.towers[selected];
-        String action = tower == null ? "REPAIR  25" :
-            tower.level == 3 ? "MAX LEVEL" : "UPGRADE  " + tower.upgradePrice();
+        String action = tower == null ? "РЕМОНТ  25" :
+            tower.level == 3 ? "МАКС. УРОВЕНЬ" : "УЛУЧШИТЬ  " + tower.upgradePrice();
         label(action, 358, 110, 180, Align.center, 1.10f, INK);
-        label("START WAVE " + (game.wave + 1), 22, 49, 516, Align.center, 1.25f, SEA);
+        label("НАЧАТЬ ВОЛНУ " + (game.wave + 1), 22, 49, 516, Align.center, 1.25f, SEA);
     }
 
     private void drawOverlay() {
@@ -303,12 +319,12 @@ public final class FrontierLights extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.begin();
-        String title = paused ? "PAUSED" : game.phase == Defense.Phase.WIN ? "BEACON SECURED" : "BEACON LOST";
+        String title = paused ? "ПАУЗА" : game.phase == Defense.Phase.WIN ? "МАЯК ЗАЩИЩЁН" : "МАЯК ПОТЕРЯН";
         label(title, 66, 463, 428, Align.center, 1.85f, INK);
-        String subtitle = paused ? "Tap to return to the wave." :
-            game.phase == Defense.Phase.WIN ? "All eight waves repelled." : "Lost during wave " + game.wave + ".";
+        String subtitle = paused ? "Нажмите, чтобы вернуться в игру." :
+            game.phase == Defense.Phase.WIN ? "Все восемь волн отражены." : "Поражение. Волна " + game.wave + ".";
         label(subtitle, 66, 416, 428, Align.center, 1.15f, MUTED);
-        label(paused ? "RESUME" : "PLAY AGAIN", 132, 348, 296, Align.center, 1.3f, SEA);
+        label(paused ? "ПРОДОЛЖИТЬ" : "ИГРАТЬ СНОВА", 132, 348, 296, Align.center, 1.3f, SEA);
         batch.end();
     }
 
