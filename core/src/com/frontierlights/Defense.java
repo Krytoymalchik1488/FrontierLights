@@ -16,6 +16,24 @@ final class Defense {
 
     enum Phase { BUILD, WAVE, WIN, LOSS }
 
+    enum RobotType {
+        SCOUT(84, 17, 1, 7),
+        WALKER(58, 26, 1, 7),
+        HEAVY(38, 54, 2, 11);
+
+        final float speed;
+        final int health;
+        final int damage;
+        final int reward;
+
+        RobotType(float speed, int health, int damage, int reward) {
+            this.speed = speed;
+            this.health = health;
+            this.damage = damage;
+            this.reward = reward;
+        }
+    }
+
     enum Kind {
         TURRET(45, 136), SLOW(30, 106);
 
@@ -35,6 +53,7 @@ final class Defense {
         float flash;
         float targetX;
         float targetY;
+        boolean aimed;
 
         Tower(Kind kind) {
             this.kind = kind;
@@ -53,24 +72,31 @@ final class Defense {
         float x = PATH_X[0];
         float y = PATH_Y[0];
         int next = 1;
-        final float speed;
-        final int damage;
+        final RobotType type;
         final float maxHp;
         float hp;
         float slowed;
+        float hitFlash;
+        float distanceTraveled;
 
         Robot(int wave, int index) {
-            boolean heavy = wave >= 3 && index % 4 == 2;
-            boolean scout = wave >= 2 && index % 3 == 1 && !heavy;
-            speed = heavy ? 38 : scout ? 84 : 58;
-            damage = heavy ? 2 : 1;
-            maxHp = (heavy ? 54 : scout ? 17 : 26) + wave * 4;
+            if (wave >= 3 && index % 4 == 2) type = RobotType.HEAVY;
+            else if (wave >= 2 && index % 3 == 1) type = RobotType.SCOUT;
+            else type = RobotType.WALKER;
+            maxHp = type.health + wave * 4;
             hp = maxHp;
+        }
+
+        void takeHit(float damage) {
+            hp -= damage;
+            hitFlash = .10f;
         }
 
         boolean move(float dt) {
             slowed = Math.max(0, slowed - dt);
-            float travel = speed * dt * (slowed > 0 ? .50f : 1);
+            hitFlash = Math.max(0, hitFlash - dt);
+            float travel = type.speed * dt * (slowed > 0 ? .50f : 1);
+            distanceTraveled += travel;
             while (next < PATH_X.length) {
                 float dx = PATH_X[next] - x;
                 float dy = PATH_Y[next] - y;
@@ -88,8 +114,23 @@ final class Defense {
         }
     }
 
+    static final class Impact {
+        static final float DURATION = .42f;
+        final float x;
+        final float y;
+        final boolean beaconHit;
+        float remaining = DURATION;
+
+        Impact(float x, float y, boolean beaconHit) {
+            this.x = x;
+            this.y = y;
+            this.beaconHit = beaconHit;
+        }
+    }
+
     final Tower[] towers = new Tower[PADS.length];
     final List<Robot> robots = new ArrayList<>();
+    final List<Impact> impacts = new ArrayList<>();
     Phase phase = Phase.BUILD;
     int wave;
     int hull = MAX_HULL;
@@ -97,6 +138,10 @@ final class Defense {
     private int remaining;
     private int spawned;
     private float spawnDelay;
+
+    int enemiesLeft() {
+        return remaining + robots.size();
+    }
 
     boolean place(int slot, Kind kind) {
         if (phase != Phase.BUILD || towers[slot] != null || credits < kind.cost) return false;
@@ -135,6 +180,11 @@ final class Defense {
     }
 
     void update(float dt) {
+        for (int i = impacts.size() - 1; i >= 0; i--) {
+            Impact impact = impacts.get(i);
+            impact.remaining -= dt;
+            if (impact.remaining <= 0) impacts.remove(i);
+        }
         if (phase != Phase.WAVE) return;
         spawnDelay -= dt;
         if (remaining > 0 && spawnDelay <= 0) {
@@ -155,10 +205,12 @@ final class Defense {
         while (enemies.hasNext()) {
             Robot robot = enemies.next();
             if (robot.hp <= 0) {
-                credits += robot.damage == 2 ? 11 : 7;
+                credits += robot.type.reward;
+                impacts.add(new Impact(robot.x, robot.y, false));
                 enemies.remove();
             } else if (robot.move(dt)) {
-                hull = Math.max(0, hull - robot.damage);
+                hull = Math.max(0, hull - robot.type.damage);
+                impacts.add(new Impact(robot.x, robot.y, true));
                 enemies.remove();
                 if (hull == 0) {
                     phase = Phase.LOSS;
@@ -184,7 +236,7 @@ final class Defense {
             float dx = robot.x - x;
             float dy = robot.y - y;
             if (robot.hp > 0 && dx * dx + dy * dy <= rangeSquared) {
-                if (target == null || robot.next >= target.next) target = robot;
+                if (target == null || robot.distanceTraveled > target.distanceTraveled) target = robot;
             }
         }
         if (target == null) return;
@@ -195,15 +247,16 @@ final class Defense {
                 float dy = robot.y - y;
                 if (dx * dx + dy * dy <= rangeSquared) {
                     robot.slowed = .85f + tower.level * .20f;
-                    robot.hp -= 3 + tower.level * 2;
+                    robot.takeHit(3 + tower.level * 2);
                 }
             }
             tower.cooldown = 1.15f;
             tower.flash = .25f;
         } else {
-            target.hp -= 9 + tower.level * 7;
+            target.takeHit(9 + tower.level * 7);
             tower.targetX = target.x;
             tower.targetY = target.y;
+            tower.aimed = true;
             tower.cooldown = .62f - tower.level * .09f;
             tower.flash = .12f;
         }

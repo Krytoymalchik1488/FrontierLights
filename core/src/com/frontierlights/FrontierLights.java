@@ -18,8 +18,6 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 
 import static com.frontierlights.Defense.PADS;
-import static com.frontierlights.Defense.PATH_X;
-import static com.frontierlights.Defense.PATH_Y;
 
 public final class FrontierLights extends ApplicationAdapter {
     private static final int WIDTH = 560;
@@ -36,6 +34,8 @@ public final class FrontierLights extends ApplicationAdapter {
     private final FitViewport viewport = new FitViewport(WIDTH, HEIGHT);
     private final Vector2 touch = new Vector2();
     private final GlyphLayout labelLayout = new GlyphLayout();
+    private final Coast coast = new Coast();
+    private final RobotArt robotArt = new RobotArt();
     private Defense game = new Defense();
     private ShapeRenderer shapes;
     private SpriteBatch batch;
@@ -43,6 +43,7 @@ public final class FrontierLights extends ApplicationAdapter {
     private Defense.Kind buildKind = Defense.Kind.TURRET;
     private int selected = -1;
     private boolean paused;
+    private float mapTime;
     private String notice = "";
 
     @Override public void create() {
@@ -146,18 +147,27 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     @Override public void render() {
-        if (!paused) game.update(Math.min(Gdx.graphics.getDeltaTime(), .05f));
+        if (!paused) {
+            float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
+            game.update(delta);
+            mapTime = (mapTime + delta) % 600;
+        }
         ScreenUtils.clear(SEA.r, SEA.g, SEA.b, 1);
         viewport.apply();
         shapes.setProjectionMatrix(viewport.getCamera().combined);
         batch.setProjectionMatrix(viewport.getCamera().combined);
 
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        drawMap();
+        coast.draw(shapes, mapTime);
+        drawSelectedRange();
         drawTowers();
-        drawRobots();
+        for (Defense.Robot robot : game.robots) robotArt.draw(shapes, robot);
+        for (Defense.Impact impact : game.impacts) robotArt.drawImpact(shapes, impact);
         drawControls();
         shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.begin();
         drawLabels();
@@ -166,40 +176,12 @@ public final class FrontierLights extends ApplicationAdapter {
         if (paused || game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS) drawOverlay();
     }
 
-    private void drawMap() {
-        shapes.setColor(Color.valueOf("11333C"));
-        for (int row = 0; row < 17; row++) {
-            for (int col = 0; col < 15; col++) {
-                int x = 14 + col * 37 + (row * 17 + col * 11) % 18;
-                int y = 172 + row * 29 + (col * 13 + row * 7) % 14;
-                shapes.rect(x, y, 7 + (col + row) % 8, 2);
-            }
-        }
-
-        shapes.setColor(PATH);
-        for (int i = 1; i < PATH_X.length; i++) {
-            shapes.rectLine(PATH_X[i - 1], PATH_Y[i - 1], PATH_X[i], PATH_Y[i], 32);
-            shapes.circle(PATH_X[i - 1], PATH_Y[i - 1], 16, 20);
-        }
-        shapes.setColor(MUTED);
-        for (int i = 1; i < PATH_X.length; i++) {
-            float x = (PATH_X[i - 1] + PATH_X[i]) / 2;
-            float y = (PATH_Y[i - 1] + PATH_Y[i]) / 2;
-            if (PATH_X[i] != PATH_X[i - 1]) shapes.triangle(x - 6, y - 5, x - 6, y + 5, x + 3, y);
-            else shapes.triangle(x - 5, y - 5, x + 5, y - 5, x, y + 4);
-        }
-
-        shapes.setColor(GOLD);
-        shapes.triangle(522, 631, 431, 693, 541, 662);
-        shapes.setColor(INK);
-        shapes.rect(512, 599, 30, 39);
-        shapes.setColor(RED);
-        shapes.rect(512, 611, 30, 10);
-        shapes.triangle(507, 637, 547, 637, 527, 654);
-        shapes.setColor(GOLD);
-        shapes.rect(519, 625, 16, 11);
-        shapes.setColor(SEA);
-        shapes.rect(523, 599, 8, 10);
+    private void drawSelectedRange() {
+        if (selected < 0 || game.phase != Defense.Phase.BUILD) return;
+        Defense.Tower tower = game.towers[selected];
+        Color rangeColor = tower.kind == Defense.Kind.TURRET ? GOLD : MINT;
+        shapes.setColor(rangeColor.r, rangeColor.g, rangeColor.b, .15f);
+        shapes.circle(PADS[selected][0], PADS[selected][1], tower.range(), 48);
     }
 
     private void drawTowers() {
@@ -221,8 +203,19 @@ public final class FrontierLights extends ApplicationAdapter {
             shapes.setColor(color);
             if (tower.kind == Defense.Kind.TURRET) {
                 shapes.circle(x, y, 11, 16);
-                shapes.rect(x - 3, y + 5, 6, 12);
-                if (tower.flash > 0) shapes.rectLine(x, y, tower.targetX, tower.targetY, 2.5f);
+                float dx = tower.targetX - x;
+                float dy = tower.targetY - y;
+                float length = (float) Math.hypot(dx, dy);
+                if (tower.aimed && length > .01f) {
+                    shapes.rectLine(x, y, x + dx / length * 20, y + dy / length * 20, 6);
+                    if (tower.flash > 0) {
+                        shapes.setColor(1f, .77f, .43f, tower.flash / .12f);
+                        shapes.rectLine(x, y, tower.targetX, tower.targetY, 2.5f);
+                        shapes.setColor(color);
+                    }
+                } else {
+                    shapes.rect(x - 3, y + 5, 6, 12);
+                }
             } else {
                 shapes.triangle(x - 12, y - 8, x + 12, y - 8, x, y + 13);
                 if (tower.flash > 0) {
@@ -235,19 +228,6 @@ public final class FrontierLights extends ApplicationAdapter {
                 }
             }
             for (int level = 0; level < tower.level; level++) shapes.rect(x - 9 + level * 7, y - 17, 4, 3);
-        }
-    }
-
-    private void drawRobots() {
-        for (Defense.Robot robot : game.robots) {
-            float size = robot.damage == 2 ? 15 : 10;
-            shapes.setColor(robot.slowed > 0 ? MINT : RED);
-            shapes.rect(robot.x - size, robot.y - size, size * 2, size * 2);
-            shapes.setColor(SEA);
-            shapes.rect(robot.x - size + 3, robot.y - 2, size * 2 - 6, 4);
-            shapes.rect(robot.x - size, robot.y + size + 4, size * 2, 3);
-            shapes.setColor(MINT);
-            shapes.rect(robot.x - size, robot.y + size + 4, size * 2 * robot.hp / robot.maxHp, 3);
         }
     }
 
@@ -288,7 +268,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
         if (game.phase == Defense.Phase.WAVE) {
             label("ПАУЗА", 457, 767, 81, Align.center, 1f, INK);
-            label("ИДЁТ ВОЛНА", 22, 101, 516, Align.center, 1.4f, MINT);
+            label("РОБОТОВ ОСТАЛОСЬ  " + game.enemiesLeft(), 22, 101, 516, Align.center, 1.4f, MINT);
             label("Стройте и улучшайте оборону между волнами.", 22, 67, 516, Align.center, 1f, MUTED);
             return;
         }
