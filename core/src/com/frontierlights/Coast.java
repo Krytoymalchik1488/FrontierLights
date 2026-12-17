@@ -9,8 +9,6 @@ import com.badlogic.gdx.utils.ShortArray;
 final class Coast {
     private static final Color SURF = Color.valueOf("245D69");
     private static final Color FOAM = Color.valueOf("5D9090");
-    private static final Color BEACH = Color.valueOf("86745A");
-    private static final Color GROUND = Color.valueOf("334947");
     private static final Color ROCK = Color.valueOf("293E3E");
     private static final Color REED = Color.valueOf("687861");
     private static final Color ROAD_EDGE = Color.valueOf("252F34");
@@ -29,19 +27,27 @@ final class Coast {
     };
     private static final int[][] CRATES = {{219, 251}, {233, 255}, {295, 330}, {290, 317},
         {369, 610}, {354, 599}, {498, 657}, {512, 665}};
-    private static final int[][] LAMPS = {{91, 188}, {109, 266}, {156, 354},
-        {275, 392}, {354, 491}, {437, 546}, {483, 594}};
-
     private final ShortArray triangles = new EarClippingTriangulator().computeTriangles(ISLAND);
+    private final Color[] ground = new Color[Battlefield.ALL.length];
+    private final Color[] beach = new Color[Battlefield.ALL.length];
 
-    void draw(ShapeRenderer shapes, float time) {
+    Coast() {
+        for (Battlefield field : Battlefield.ALL) {
+            ground[field.ordinal()] = Color.valueOf(field.ground);
+            beach[field.ordinal()] = Color.valueOf(field.beach);
+        }
+    }
+
+    void draw(ShapeRenderer shapes, Battlefield field, float time) {
         drawWater(shapes, time);
         land(shapes, 1.055f + MathUtils.sin(time * 1.4f) * .006f, SURF);
         land(shapes, 1.035f, FOAM);
-        land(shapes, 1.025f, BEACH);
-        land(shapes, 1, GROUND);
-        drawTerrain(shapes);
-        drawRoad(shapes);
+        land(shapes, 1.025f, beach[field.ordinal()]);
+        land(shapes, 1, ground[field.ordinal()]);
+        drawTerrain(shapes, beach[field.ordinal()]);
+        for (Battlefield.Route route : field.routes) roadStroke(shapes, route, 38, ROAD_EDGE);
+        for (Battlefield.Route route : field.routes) roadStroke(shapes, route, 27, ROAD);
+        for (Battlefield.Route route : field.routes) drawRouteMarkers(shapes, route);
         drawBeacon(shapes, time);
     }
 
@@ -83,7 +89,7 @@ final class Coast {
         return 428 + (ISLAND[index + 1] - 428) * scale;
     }
 
-    private void drawTerrain(ShapeRenderer shapes) {
+    private void drawTerrain(ShapeRenderer shapes, Color sand) {
         for (int i = 0; i < ISLAND.length; i += 2) {
             float x = scaleX(i, .91f);
             float y = scaleY(i, .91f);
@@ -97,20 +103,18 @@ final class Coast {
             float x = crate[0], y = crate[1];
             shapes.setColor(METAL);
             shapes.rect(x - 2, y - 3, 17, 13);
-            shapes.setColor(BEACH);
+            shapes.setColor(sand);
             shapes.rect(x, y, 13, 10);
             shapes.setColor(ROAD_EDGE);
             shapes.rectLine(x + 1, y + 1, x + 11, y + 8, 1.4f);
         }
     }
 
-    private void drawRoad(ShapeRenderer shapes) {
-        roadStroke(shapes, 38, ROAD_EDGE);
-        roadStroke(shapes, 27, ROAD);
+    private void drawRouteMarkers(ShapeRenderer shapes, Battlefield.Route route) {
         shapes.setColor(ROAD_MARK);
-        for (int i = 1; i < Defense.PATH_X.length; i++) {
-            float x = Defense.PATH_X[i - 1], y = Defense.PATH_Y[i - 1];
-            float dx = Defense.PATH_X[i] - x, dy = Defense.PATH_Y[i] - y;
+        for (int i = 1; i < route.count(); i++) {
+            float x = route.x(i - 1), y = route.y(i - 1);
+            float dx = route.x(i) - x, dy = route.y(i) - y;
             float length = Math.abs(dx) + Math.abs(dy);
             for (float mark = 20; mark + 9 < length - 10; mark += 21) {
                 float end = mark + 9;
@@ -119,20 +123,17 @@ final class Coast {
             }
         }
 
-        for (int[] lamp : LAMPS) {
-            shapes.setColor(ROAD_EDGE);
-            shapes.circle(lamp[0], lamp[1], 6, 12);
-            shapes.setColor(LAMP);
-            shapes.circle(lamp[0], lamp[1] + 1, 2.4f, 10);
-        }
+        float x = route.x(0), y = route.y(0);
+        float dx = Math.signum(route.x(1) - x), dy = Math.signum(route.y(1) - y);
+        shapes.setColor(LAMP);
+        shapes.triangle(x - dy * 6, y + dx * 6, x + dy * 6, y - dx * 6, x + dx * 9, y + dy * 9);
     }
 
-    private void roadStroke(ShapeRenderer shapes, float width, Color color) {
+    private void roadStroke(ShapeRenderer shapes, Battlefield.Route route, float width, Color color) {
         shapes.setColor(color);
-        for (int i = 1; i < Defense.PATH_X.length; i++) {
-            shapes.rectLine(Defense.PATH_X[i - 1], Defense.PATH_Y[i - 1],
-                Defense.PATH_X[i], Defense.PATH_Y[i], width);
-            shapes.circle(Defense.PATH_X[i - 1], Defense.PATH_Y[i - 1], width / 2, 18);
+        for (int i = 1; i < route.count(); i++) {
+            shapes.rectLine(route.x(i - 1), route.y(i - 1), route.x(i), route.y(i), width);
+            shapes.circle(route.x(i - 1), route.y(i - 1), width / 2, 18);
         }
     }
 
@@ -149,7 +150,7 @@ final class Coast {
         shapes.setColor(BEACON_STRIPE);
         shapes.rect(509, 611, 26, 7);
         shapes.rect(513, 628, 19, 5);
-        shapes.setColor(GROUND);
+        shapes.setColor(ROAD_EDGE);
         shapes.rect(520, 600, 7, 12);
         shapes.rect(509, 635, 27, 16);
         shapes.triangle(505, 651, 540, 651, 522, 667);

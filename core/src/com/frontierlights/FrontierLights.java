@@ -17,8 +17,6 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 
-import static com.frontierlights.Defense.PADS;
-
 public final class FrontierLights extends ApplicationAdapter {
     private static final int WIDTH = 560;
     private static final int HEIGHT = 800;
@@ -30,19 +28,28 @@ public final class FrontierLights extends ApplicationAdapter {
     private static final Color MINT = Color.valueOf("9BE4B5");
     private static final Color GOLD = Color.valueOf("FFCE77");
     private static final Color RED = Color.valueOf("F59380");
+    private static final Color ORANGE = Color.valueOf("F6A373");
+    private static final Color BLUE = Color.valueOf("99D3FF");
+    private static final int BUILD_Y = 78;
+    private static final int BUILD_HEIGHT = 46;
+    private static final int BUILD_WIDTH = 123;
+    private static final int ACTION_WIDTH = 180;
+    private static final int START_X = 212;
+    private static final int START_WIDTH = 326;
 
     private final FitViewport viewport = new FitViewport(WIDTH, HEIGHT);
     private final Vector2 touch = new Vector2();
     private final GlyphLayout labelLayout = new GlyphLayout();
     private final Coast coast = new Coast();
     private final RobotArt robotArt = new RobotArt();
-    private Defense game = new Defense();
+    private Defense game = new Defense(Battlefield.COAST);
     private ShapeRenderer shapes;
     private SpriteBatch batch;
     private BitmapFont font;
     private Defense.Kind buildKind = Defense.Kind.TURRET;
     private int selected = -1;
     private boolean paused;
+    private boolean choosingMap = true;
     private float mapTime;
     private String notice = "";
 
@@ -88,9 +95,21 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     private void tap(float x, float y) {
+        if (choosingMap) {
+            for (Battlefield field : Battlefield.ALL) {
+                if (inside(x, y, mapButtonX(field), BUILD_Y, 164, BUILD_HEIGHT)) {
+                    if (game.field != field) game = new Defense(field);
+                    return;
+                }
+            }
+            if (inside(x, y, 22, 18, 516, 46)) choosingMap = false;
+            return;
+        }
         if (game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS) {
             if (inside(x, y, 132, 313, 296, 57)) {
-                game = new Defense();
+                game = new Defense(game.field);
+                choosingMap = true;
+                buildKind = Defense.Kind.TURRET;
                 selected = -1;
                 notice = "";
             }
@@ -101,28 +120,28 @@ public final class FrontierLights extends ApplicationAdapter {
             return;
         }
 
-        if (inside(x, y, 22, 79, 159, 49)) {
-            buildKind = Defense.Kind.TURRET;
-            selected = -1;
-            notice = "Нажмите на свободную площадку.";
-        } else if (inside(x, y, 190, 79, 159, 49)) {
-            buildKind = Defense.Kind.SLOW;
-            selected = -1;
-            notice = "Ловушки замедляют роботов поблизости.";
-        } else if (inside(x, y, 358, 79, 180, 49)) {
+        for (Defense.Kind kind : Defense.Kind.ALL) {
+            if (inside(x, y, buildButtonX(kind), BUILD_Y, BUILD_WIDTH, BUILD_HEIGHT)) {
+                buildKind = kind;
+                selected = -1;
+                notice = kind.description;
+                return;
+            }
+        }
+        if (inside(x, y, 22, 18, ACTION_WIDTH, 46)) {
             if (selected >= 0) {
                 notice = game.upgrade(selected) ? "Улучшение установлено." : "Улучшение недоступно.";
             } else {
                 notice = game.repair() ? "Маяк отремонтирован." : "Ремонт повреждённого маяка стоит 25 деталей.";
             }
-        } else if (inside(x, y, 22, 18, 516, 46)) {
+        } else if (inside(x, y, START_X, 18, START_WIDTH, 46)) {
             notice = "";
             selected = -1;
             game.startWave();
         } else {
-            for (int i = 0; i < PADS.length; i++) {
-                float dx = PADS[i][0] - x;
-                float dy = PADS[i][1] - y;
+            for (int i = 0; i < game.field.pads.length; i++) {
+                float dx = game.field.pads[i][0] - x;
+                float dy = game.field.pads[i][1] - y;
                 if (dx * dx + dy * dy > 30 * 30) continue;
                 if (game.towers[i] == null) {
                     notice = game.place(i, buildKind) ? "Установка готова." : "Не хватает деталей.";
@@ -131,6 +150,23 @@ public final class FrontierLights extends ApplicationAdapter {
                 return;
             }
             selected = -1;
+        }
+    }
+
+    private int mapButtonX(Battlefield field) {
+        return 22 + field.ordinal() * 176;
+    }
+
+    private int buildButtonX(Defense.Kind kind) {
+        return 22 + kind.ordinal() * 131;
+    }
+
+    private Color towerColor(Defense.Kind kind) {
+        switch (kind) {
+            case SLOW: return MINT;
+            case MORTAR: return ORANGE;
+            case RAIL: return BLUE;
+            default: return GOLD;
         }
     }
 
@@ -160,7 +196,7 @@ public final class FrontierLights extends ApplicationAdapter {
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        coast.draw(shapes, mapTime);
+        coast.draw(shapes, game.field, mapTime);
         drawSelectedRange();
         drawTowers();
         for (Defense.Robot robot : game.robots) robotArt.draw(shapes, robot);
@@ -179,15 +215,15 @@ public final class FrontierLights extends ApplicationAdapter {
     private void drawSelectedRange() {
         if (selected < 0 || game.phase != Defense.Phase.BUILD) return;
         Defense.Tower tower = game.towers[selected];
-        Color rangeColor = tower.kind == Defense.Kind.TURRET ? GOLD : MINT;
+        Color rangeColor = towerColor(tower.kind);
         shapes.setColor(rangeColor.r, rangeColor.g, rangeColor.b, .15f);
-        shapes.circle(PADS[selected][0], PADS[selected][1], tower.range(), 48);
+        shapes.circle(game.field.pads[selected][0], game.field.pads[selected][1], tower.range(), 48);
     }
 
     private void drawTowers() {
-        for (int i = 0; i < PADS.length; i++) {
+        for (int i = 0; i < game.field.pads.length; i++) {
             Defense.Tower tower = game.towers[i];
-            float x = PADS[i][0], y = PADS[i][1];
+            float x = game.field.pads[i][0], y = game.field.pads[i][1];
             shapes.setColor(selected == i ? INK : PATH);
             shapes.circle(x, y, 23, 24);
             shapes.setColor(PANEL);
@@ -199,32 +235,39 @@ public final class FrontierLights extends ApplicationAdapter {
                 continue;
             }
 
-            Color color = tower.kind == Defense.Kind.TURRET ? GOLD : MINT;
+            Color color = towerColor(tower.kind);
             shapes.setColor(color);
-            if (tower.kind == Defense.Kind.TURRET) {
-                shapes.circle(x, y, 11, 16);
-                float dx = tower.targetX - x;
-                float dy = tower.targetY - y;
-                float length = (float) Math.hypot(dx, dy);
-                if (tower.aimed && length > .01f) {
-                    shapes.rectLine(x, y, x + dx / length * 20, y + dy / length * 20, 6);
-                    if (tower.flash > 0) {
-                        shapes.setColor(1f, .77f, .43f, tower.flash / .12f);
-                        shapes.rectLine(x, y, tower.targetX, tower.targetY, 2.5f);
-                        shapes.setColor(color);
-                    }
-                } else {
-                    shapes.rect(x - 3, y + 5, 6, 12);
-                }
-            } else {
+            if (tower.kind == Defense.Kind.SLOW) {
                 shapes.triangle(x - 12, y - 8, x + 12, y - 8, x, y + 13);
                 if (tower.flash > 0) {
-                    float radius = 20 + (1f - tower.flash / .25f) * tower.range();
+                    float radius = 20 + (1f - tower.flash / tower.flashDuration()) * tower.range();
                     for (int dot = 0; dot < 16; dot++) {
                         double angle = dot * Math.PI / 8;
                         shapes.circle(x + (float) Math.cos(angle) * radius,
                             y + (float) Math.sin(angle) * radius, 2, 8);
                     }
+                }
+            } else {
+                shapes.circle(x, y, 11, tower.kind == Defense.Kind.TURRET ? 16 : 6);
+                float dx = tower.targetX - x;
+                float dy = tower.targetY - y;
+                float length = (float) Math.hypot(dx, dy);
+                if (tower.aimed && length > .01f) {
+                    float barrel = tower.kind == Defense.Kind.RAIL ? 25 : 20;
+                    shapes.rectLine(x, y, x + dx / length * barrel, y + dy / length * barrel, 6);
+                    if (tower.flash > 0) {
+                        float fade = tower.flash / tower.flashDuration();
+                        shapes.setColor(color.r, color.g, color.b, fade);
+                        if (tower.kind == Defense.Kind.MORTAR) {
+                            shapes.circle(tower.targetX, tower.targetY, 7 + (1 - fade) * 44, 24);
+                        } else {
+                            float beam = tower.kind == Defense.Kind.RAIL ? 5 : 2.5f;
+                            shapes.rectLine(x, y, tower.targetX, tower.targetY, beam);
+                        }
+                        shapes.setColor(color);
+                    }
+                } else {
+                    shapes.rect(x - 3, y + 5, 6, 12);
                 }
             }
             for (int level = 0; level < tower.level; level++) shapes.rect(x - 9 + level * 7, y - 17, 4, 3);
@@ -241,14 +284,30 @@ public final class FrontierLights extends ApplicationAdapter {
         shapes.setColor(game.hull > 4 ? MINT : RED);
         shapes.rect(22, 714, 150 * game.hull / (float) Defense.MAX_HULL, 3);
 
-        if (game.phase == Defense.Phase.BUILD) {
-            button(22, 79, 159, 49, buildKind == Defense.Kind.TURRET ? GOLD : PATH);
-            button(190, 79, 159, 49, buildKind == Defense.Kind.SLOW ? MINT : PATH);
-            button(358, 79, 180, 49, PATH);
+        if (choosingMap) {
+            for (Battlefield field : Battlefield.ALL) {
+                button(mapButtonX(field), BUILD_Y, 164, BUILD_HEIGHT, field == game.field ? GOLD : PATH);
+            }
             button(22, 18, 516, 46, MINT);
+        } else if (game.phase == Defense.Phase.BUILD) {
+            for (Defense.Kind kind : Defense.Kind.ALL) {
+                button(buildButtonX(kind), BUILD_Y, BUILD_WIDTH, BUILD_HEIGHT, buildKind == kind ? towerColor(kind) : PATH);
+            }
+            button(22, 18, ACTION_WIDTH, 46, PATH);
+            button(START_X, 18, START_WIDTH, 46, MINT);
         } else if (game.phase == Defense.Phase.WAVE) {
             button(457, 739, 81, 43, PATH);
+            if (bossVisible()) {
+                shapes.setColor(SEA);
+                shapes.rect(68, 34, 424, 13);
+                shapes.setColor(game.boss.enraged() ? ORANGE : RED);
+                shapes.rect(68, 34, 424 * (game.boss.hp / game.boss.maxHp), 13);
+            }
         }
+    }
+
+    private boolean bossVisible() {
+        return game.boss != null && game.boss.hp > 0;
     }
 
     private void button(int x, int y, int width, int height, Color color) {
@@ -262,30 +321,49 @@ public final class FrontierLights extends ApplicationAdapter {
         label("ОГНИ РУБЕЖА", 22, 782, 420, Align.left, 1.65f, INK);
         label("МАЯК  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1.15f, INK);
         label("ДЕТАЛИ  " + game.credits, 184, 741, 120, Align.left, 1.15f, GOLD);
-        label("ВОЛНА  " + game.wave + "/" + Defense.WAVES,
-            321, 741, 120, Align.left, 1.15f, INK);
+        String header = choosingMap ? game.field.name : "ВОЛНА  " + game.wave + "/" + Defense.WAVES;
+        label(header, 321, 741, choosingMap ? 215 : 120, Align.left, 1.15f, INK);
         label("МАЯК", 467, 585, 100, Align.center, 1f, INK);
+
+        if (choosingMap) {
+            label(game.field.description, 22, 148, 516, Align.center, 1.05f, INK);
+            for (Battlefield field : Battlefield.ALL) {
+                label(field.name, mapButtonX(field) + 4, 108, 156, Align.center, 1.05f,
+                    field == game.field ? SEA : INK);
+            }
+            label("ИГРАТЬ НА ЭТОЙ КАРТЕ", 22, 49, 516, Align.center, 1.25f, SEA);
+            return;
+        }
 
         if (game.phase == Defense.Phase.WAVE) {
             label("ПАУЗА", 457, 767, 81, Align.center, 1f, INK);
-            label("РОБОТОВ ОСТАЛОСЬ  " + game.enemiesLeft(), 22, 101, 516, Align.center, 1.4f, MINT);
-            label("Стройте и улучшайте оборону между волнами.", 22, 67, 516, Align.center, 1f, MUTED);
+            label("РОБОТОВ ОСТАЛОСЬ  " + game.enemiesLeft(), 22, 113, 516, Align.center, 1.4f, MINT);
+            String status = game.wave == Defense.WAVES ? "Бастион идёт в последней группе." :
+                "Стройте и улучшайте оборону между волнами.";
+            if (game.boss != null) {
+                status = !bossVisible() ? "Бастион уничтожен." :
+                    game.boss.enraged() ? "БАСТИОН  •  УСКОРЕНИЕ" : "БАСТИОН";
+            }
+            label(status, 22, 76, 516, Align.center, 1.1f, bossVisible() ? ORANGE : MUTED);
             return;
         }
 
         if (game.phase != Defense.Phase.BUILD) return;
         String help = notice.isEmpty() ? "Выберите установку и свободную площадку." : notice;
         label(help, 22, 148, 516, Align.center, 1.05f, INK);
-        label("ТУРЕЛЬ  45", 22, 110, 159, Align.center, 1.13f,
-            buildKind == Defense.Kind.TURRET ? SEA : INK);
-        label("ЛОВУШКА  30", 190, 110, 159, Align.center, 1.13f,
-            buildKind == Defense.Kind.SLOW ? SEA : INK);
+        for (Defense.Kind kind : Defense.Kind.ALL) {
+            int x = buildButtonX(kind);
+            Color color = buildKind == kind ? SEA : INK;
+            label(kind.name, x + 5, 116, BUILD_WIDTH - 10, Align.center, 1.05f, color);
+            label(Integer.toString(kind.cost), x + 5, 94, BUILD_WIDTH - 10, Align.center, .89f, color);
+        }
 
         Defense.Tower tower = selected < 0 ? null : game.towers[selected];
         String action = tower == null ? "РЕМОНТ  25" :
             tower.level == 3 ? "МАКС. УРОВЕНЬ" : "УЛУЧШИТЬ  " + tower.upgradePrice();
-        label(action, 358, 110, 180, Align.center, 1.10f, INK);
-        label("НАЧАТЬ ВОЛНУ " + (game.wave + 1), 22, 49, 516, Align.center, 1.25f, SEA);
+        label(action, 26, 48, ACTION_WIDTH - 8, Align.center, 1.05f, INK);
+        String nextWave = game.wave == Defense.WAVES - 1 ? "ВОЛНА 8  •  БАСТИОН" : "НАЧАТЬ ВОЛНУ " + (game.wave + 1);
+        label(nextWave, START_X + 5, 49, START_WIDTH - 10, Align.center, 1.25f, SEA);
     }
 
     private void drawOverlay() {
@@ -306,7 +384,7 @@ public final class FrontierLights extends ApplicationAdapter {
         String subtitle = paused ? "Нажмите, чтобы вернуться в игру." :
             game.phase == Defense.Phase.WIN ? "Все восемь волн отражены." : "Поражение. Волна " + game.wave + ".";
         label(subtitle, 66, 416, 428, Align.center, 1.15f, MUTED);
-        label(paused ? "ПРОДОЛЖИТЬ" : "ИГРАТЬ СНОВА", 132, 348, 296, Align.center, 1.3f, SEA);
+        label(paused ? "ПРОДОЛЖИТЬ" : "К ВЫБОРУ КАРТЫ", 132, 348, 296, Align.center, 1.3f, SEA);
         batch.end();
     }
 

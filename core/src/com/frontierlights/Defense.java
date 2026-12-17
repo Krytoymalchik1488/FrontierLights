@@ -7,19 +7,15 @@ import java.util.List;
 final class Defense {
     static final int WAVES = 8;
     static final int MAX_HULL = 12;
-    static final float[] PATH_X = {32, 132, 132, 332, 332, 462, 462, 530};
-    static final float[] PATH_Y = {212, 212, 375, 375, 528, 528, 615, 615};
-    static final float[][] PADS = {
-        {75, 290}, {190, 218}, {203, 315}, {250, 430},
-        {390, 285}, {390, 445}, {404, 591}, {509, 470}, {520, 550}
-    };
+    static final int REPAIR_PRICE = 25;
 
     enum Phase { BUILD, WAVE, WIN, LOSS }
 
     enum RobotType {
         SCOUT(84, 17, 1, 7),
         WALKER(58, 26, 1, 7),
-        HEAVY(38, 54, 2, 11);
+        HEAVY(38, 54, 2, 11),
+        BOSS(41, 1130, MAX_HULL, 35);
 
         final float speed;
         final int health;
@@ -35,12 +31,20 @@ final class Defense {
     }
 
     enum Kind {
-        TURRET(45, 136), SLOW(30, 106);
+        TURRET("Турель", "Быстро стреляет по одной цели.", 45, 136),
+        SLOW("Ловушка", "Замедляет роботов поблизости.", 30, 106),
+        MORTAR("Мортира", "Попадание задевает соседних роботов.", 65, 155),
+        RAIL("Рельсотрон", "Бьёт далеко и наносит большой разовый урон.", 75, 216);
 
+        static final Kind[] ALL = values();
+        final String name;
+        final String description;
         final int cost;
         final float range;
 
-        Kind(int cost, float range) {
+        Kind(String name, String description, int cost, float range) {
+            this.name = name;
+            this.description = description;
             this.cost = cost;
             this.range = range;
         }
@@ -66,25 +70,40 @@ final class Defense {
         float range() {
             return kind.range + 15 * (level - 1);
         }
+
+        float flashDuration() {
+            return kind == Kind.TURRET ? .12f : .25f;
+        }
     }
 
     static final class Robot {
-        float x = PATH_X[0];
-        float y = PATH_Y[0];
-        int next = 1;
+        final Battlefield.Route route;
         final RobotType type;
         final float maxHp;
+        int next = 1;
+        float x;
+        float y;
         float hp;
         float slowed;
         float hitFlash;
         float distanceTraveled;
 
-        Robot(int wave, int index) {
-            if (wave >= 3 && index % 4 == 2) type = RobotType.HEAVY;
-            else if (wave >= 2 && index % 3 == 1) type = RobotType.SCOUT;
-            else type = RobotType.WALKER;
+        Robot(Battlefield.Route route, RobotType type, int wave) {
+            this.route = route;
+            this.type = type;
+            x = route.x(0);
+            y = route.y(0);
             maxHp = type.health + wave * 4;
             hp = maxHp;
+        }
+
+        Robot escort(RobotType type, int wave) {
+            Robot escort = new Robot(route, type, wave);
+            escort.next = next;
+            escort.x = x;
+            escort.y = y;
+            escort.distanceTraveled = distanceTraveled;
+            return escort;
         }
 
         void takeHit(float damage) {
@@ -92,22 +111,31 @@ final class Defense {
             hitFlash = .10f;
         }
 
+        boolean enraged() {
+            return type == RobotType.BOSS && hp > 0 && hp <= maxHp * .5f;
+        }
+
+        float distanceLeft() {
+            return route.distanceLeft(next, x, y);
+        }
+
         boolean move(float dt) {
             slowed = Math.max(0, slowed - dt);
             hitFlash = Math.max(0, hitFlash - dt);
-            float travel = type.speed * dt * (slowed > 0 ? .50f : 1);
+            float speed = type.speed * (enraged() ? 1.60f : 1f);
+            float travel = speed * dt * (slowed > 0 ? .50f : 1);
             distanceTraveled += travel;
-            while (next < PATH_X.length) {
-                float dx = PATH_X[next] - x;
-                float dy = PATH_Y[next] - y;
+            while (next < route.count()) {
+                float dx = route.x(next) - x;
+                float dy = route.y(next) - y;
                 float distance = Math.abs(dx) + Math.abs(dy);
                 if (travel < distance) {
                     x += dx / distance * travel;
                     y += dy / distance * travel;
                     return false;
                 }
-                x = PATH_X[next];
-                y = PATH_Y[next++];
+                x = route.x(next);
+                y = route.y(next++);
                 travel -= distance;
             }
             return true;
@@ -128,16 +156,24 @@ final class Defense {
         }
     }
 
-    final Tower[] towers = new Tower[PADS.length];
+    final Battlefield field;
+    final Tower[] towers;
     final List<Robot> robots = new ArrayList<>();
     final List<Impact> impacts = new ArrayList<>();
     Phase phase = Phase.BUILD;
+    Robot boss;
     int wave;
     int hull = MAX_HULL;
     int credits = 100;
     private int remaining;
     private int spawned;
     private float spawnDelay;
+    private boolean escortsDeployed;
+
+    Defense(Battlefield field) {
+        this.field = field;
+        towers = new Tower[field.pads.length];
+    }
 
     int enemiesLeft() {
         return remaining + robots.size();
@@ -161,8 +197,8 @@ final class Defense {
     }
 
     boolean repair() {
-        if (phase != Phase.BUILD || credits < 25 || hull == MAX_HULL) return false;
-        credits -= 25;
+        if (phase != Phase.BUILD || credits < REPAIR_PRICE || hull == MAX_HULL) return false;
+        credits -= REPAIR_PRICE;
         hull = Math.min(MAX_HULL, hull + 3);
         return true;
     }
@@ -175,7 +211,10 @@ final class Defense {
         spawned = 0;
         spawnDelay = .30f;
         for (Tower tower : towers) {
-            if (tower != null) tower.cooldown = 0;
+            if (tower != null) {
+                tower.cooldown = 0;
+                tower.flash = 0;
+            }
         }
     }
 
@@ -188,8 +227,7 @@ final class Defense {
         if (phase != Phase.WAVE) return;
         spawnDelay -= dt;
         if (remaining > 0 && spawnDelay <= 0) {
-            robots.add(new Robot(wave, spawned++));
-            remaining--;
+            spawn();
             spawnDelay += Math.max(.40f, 1.07f - wave * .07f);
         }
 
@@ -198,7 +236,12 @@ final class Defense {
             if (tower == null) continue;
             tower.flash = Math.max(0, tower.flash - dt);
             tower.cooldown = Math.max(0, tower.cooldown - dt);
-            if (tower.cooldown == 0) attack(tower, PADS[i][0], PADS[i][1]);
+            if (tower.cooldown == 0) attack(tower, field.pads[i][0], field.pads[i][1]);
+        }
+        if (boss != null && boss.enraged() && !escortsDeployed) {
+            escortsDeployed = true;
+            robots.add(boss.escort(RobotType.SCOUT, wave));
+            robots.add(boss.escort(RobotType.WALKER, wave));
         }
 
         Iterator<Robot> enemies = robots.iterator();
@@ -229,36 +272,75 @@ final class Defense {
         }
     }
 
+    private void spawn() {
+        int routeIndex = spawned % field.routes.length;
+        RobotType type = RobotType.WALKER;
+        if (wave == WAVES && remaining == 1) {
+            type = RobotType.BOSS;
+            routeIndex = field.routes.length - 1;
+        } else if (wave >= 3 && spawned % 4 == 2) {
+            type = RobotType.HEAVY;
+        } else if (wave >= 2 && spawned % 3 == 1) {
+            type = RobotType.SCOUT;
+        }
+        Robot robot = new Robot(field.routes[routeIndex], type, wave);
+        if (type == RobotType.BOSS) boss = robot;
+        robots.add(robot);
+        remaining--;
+        spawned++;
+    }
+
     private void attack(Tower tower, float x, float y) {
         float rangeSquared = tower.range() * tower.range();
         Robot target = null;
+        float closestToBeacon = Float.POSITIVE_INFINITY;
         for (Robot robot : robots) {
-            float dx = robot.x - x;
-            float dy = robot.y - y;
-            if (robot.hp > 0 && dx * dx + dy * dy <= rangeSquared) {
-                if (target == null || robot.distanceTraveled > target.distanceTraveled) target = robot;
+            if (robot.hp <= 0 || distanceSquared(robot, x, y) > rangeSquared) continue;
+            float distance = robot.distanceLeft();
+            if (distance < closestToBeacon) {
+                closestToBeacon = distance;
+                target = robot;
             }
         }
         if (target == null) return;
 
-        if (tower.kind == Kind.SLOW) {
-            for (Robot robot : robots) {
-                float dx = robot.x - x;
-                float dy = robot.y - y;
-                if (dx * dx + dy * dy <= rangeSquared) {
-                    robot.slowed = .85f + tower.level * .20f;
-                    robot.takeHit(3 + tower.level * 2);
+        tower.targetX = target.x;
+        tower.targetY = target.y;
+        tower.aimed = true;
+        tower.flash = tower.flashDuration();
+        switch (tower.kind) {
+            case SLOW:
+                for (Robot robot : robots) {
+                    if (robot.hp > 0 && distanceSquared(robot, x, y) <= rangeSquared) {
+                        robot.slowed = .85f + tower.level * .20f;
+                        robot.takeHit(3 + tower.level * 2);
+                    }
                 }
-            }
-            tower.cooldown = 1.15f;
-            tower.flash = .25f;
-        } else {
-            target.takeHit(9 + tower.level * 7);
-            tower.targetX = target.x;
-            tower.targetY = target.y;
-            tower.aimed = true;
-            tower.cooldown = .62f - tower.level * .09f;
-            tower.flash = .12f;
+                tower.cooldown = 1.15f;
+                break;
+            case MORTAR:
+                float radius = 39 + tower.level * 6;
+                for (Robot robot : robots) {
+                    if (robot.hp > 0 && distanceSquared(robot, target.x, target.y) <= radius * radius) {
+                        robot.takeHit(17 + tower.level * 8);
+                    }
+                }
+                tower.cooldown = 1.28f;
+                break;
+            case RAIL:
+                target.takeHit(37 + tower.level * 19);
+                tower.cooldown = 1.56f - tower.level * .11f;
+                break;
+            case TURRET:
+                target.takeHit(9 + tower.level * 7);
+                tower.cooldown = .62f - tower.level * .09f;
+                break;
         }
+    }
+
+    private float distanceSquared(Robot robot, float x, float y) {
+        float dx = robot.x - x;
+        float dy = robot.y - y;
+        return dx * dx + dy * dy;
     }
 }

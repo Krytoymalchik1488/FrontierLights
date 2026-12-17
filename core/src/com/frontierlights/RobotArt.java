@@ -13,6 +13,10 @@ final class RobotArt {
     private static final Color SLOW = Color.valueOf("9EE6C7");
 
     void draw(ShapeRenderer shapes, Defense.Robot robot) {
+        if (robot.type == Defense.RobotType.BOSS) {
+            drawBoss(shapes, robot);
+            return;
+        }
         float bar = robot.type == Defense.RobotType.HEAVY ? 15 : 11;
         if (robot.slowed > 0) {
             shapes.setColor(.57f, .9f, .76f, .38f);
@@ -20,8 +24,8 @@ final class RobotArt {
         }
 
         shapes.translate(robot.x, robot.y, 0);
-        float dx = Defense.PATH_X[robot.next] - Defense.PATH_X[robot.next - 1];
-        float dy = Defense.PATH_Y[robot.next] - Defense.PATH_Y[robot.next - 1];
+        float dx = robot.route.x(robot.next) - robot.route.x(robot.next - 1);
+        float dy = robot.route.y(robot.next) - robot.route.y(robot.next - 1);
         float angle = MathUtils.atan2(dy, dx) * MathUtils.radDeg;
         if (angle != 0) shapes.rotate(0, 0, 1, angle);
         switch (robot.type) {
@@ -34,6 +38,8 @@ final class RobotArt {
             case HEAVY:
                 heavy(shapes, robot);
                 break;
+            default:
+                throw new IllegalStateException("Unknown robot type: " + robot.type);
         }
         shapes.identity();
 
@@ -43,6 +49,27 @@ final class RobotArt {
             shapes.setColor(robot.slowed > 0 ? SLOW : OPTIC);
             shapes.rect(robot.x - bar, robot.y + bar + 5, bar * 2 * robot.hp / robot.maxHp, 4);
         }
+    }
+
+    private void drawBoss(ShapeRenderer shapes, Defense.Robot robot) {
+        float x = robot.x, y = robot.y;
+        Color glow = robot.enraged() ? OPTIC : SCOUT;
+        shapes.setColor(glow.r, glow.g, glow.b, .27f);
+        shapes.circle(x, y, 26 + MathUtils.sin(robot.distanceTraveled * .13f) * 3, 24);
+        if (robot.slowed > 0) {
+            shapes.setColor(.57f, .9f, .76f, .28f);
+            shapes.circle(x, y, 30, 24);
+        }
+        shapes.setColor(TRACK);
+        shapes.rect(x - 20, y - 16, 40, 32);
+        shapes.setColor(robot.hitFlash > 0 ? Color.WHITE : ARMOR);
+        shapes.rect(x - 15, y - 12, 30, 24);
+        shapes.rect(x - 23, y - 10, 5, 20);
+        shapes.rect(x + 18, y - 10, 5, 20);
+        shapes.setColor(TRACK);
+        shapes.circle(x, y, 10, 6);
+        shapes.setColor(glow);
+        shapes.circle(x, y, 6.5f, 6);
     }
 
     void drawImpact(ShapeRenderer shapes, Defense.Impact impact) {
