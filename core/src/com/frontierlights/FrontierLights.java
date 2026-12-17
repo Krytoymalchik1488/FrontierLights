@@ -18,7 +18,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 
 public final class FrontierLights extends ApplicationAdapter {
-    private enum Page { HOME, GUIDE, MAPS, GAME }
+    private enum Page { HOME, GUIDE, SETTINGS, MAPS, GAME }
 
     private static final int WIDTH = 560;
     private static final int HEIGHT = 800;
@@ -46,6 +46,13 @@ public final class FrontierLights extends ApplicationAdapter {
     private static final int PLAY_Y = 129;
     private static final int GUIDE_Y = 56;
     private static final int HOME_BUTTON_HEIGHT = 58;
+    private static final int SECONDARY_WIDTH = 234;
+    private static final int SETTINGS_X = 287;
+    private static final int AUDIO_ROW_X = 64;
+    private static final int AUDIO_ROW_WIDTH = 432;
+    private static final int AUDIO_ROW_HEIGHT = 76;
+    private static final int MUSIC_Y = 460;
+    private static final int EFFECTS_Y = 357;
 
     private final FitViewport viewport = new FitViewport(WIDTH, HEIGHT);
     private final Vector2 touch = new Vector2();
@@ -58,6 +65,7 @@ public final class FrontierLights extends ApplicationAdapter {
     private SpriteBatch batch;
     private BitmapFont font;
     private BitmapFont titleFont;
+    private GameAudio audio;
     private Defense.Kind buildKind = Defense.Kind.TURRET;
     private int selected = -1;
     private boolean paused;
@@ -70,6 +78,7 @@ public final class FrontierLights extends ApplicationAdapter {
         shapes = new ShapeRenderer();
         batch = new SpriteBatch();
         createFonts();
+        audio = new GameAudio();
         Gdx.input.setCatchKey(Input.Keys.BACK, true);
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -82,7 +91,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
             @Override public boolean keyDown(int key) {
                 if (key == Input.Keys.ESCAPE || key == Input.Keys.BACK) {
-                    if (page == Page.GUIDE || page == Page.MAPS) page = Page.HOME;
+                    if (page == Page.GUIDE || page == Page.MAPS || page == Page.SETTINGS) page = Page.HOME;
                     else if (page == Page.GAME && confirmExit) confirmExit = false;
                     else if (page == Page.GAME && game.phase == Defense.Phase.WAVE) paused = !paused;
                     else if (page == Page.HOME) Gdx.app.exit();
@@ -121,11 +130,18 @@ public final class FrontierLights extends ApplicationAdapter {
     private void tap(float x, float y) {
         if (page == Page.HOME) {
             if (inside(x, y, HOME_X, PLAY_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.MAPS;
-            else if (inside(x, y, HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.GUIDE;
+            else if (inside(x, y, HOME_X, GUIDE_Y, SECONDARY_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.GUIDE;
+            else if (inside(x, y, SETTINGS_X, GUIDE_Y, SECONDARY_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.SETTINGS;
             return;
         }
         if (page == Page.GUIDE) {
             if (inside(x, y, HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.HOME;
+            return;
+        }
+        if (page == Page.SETTINGS) {
+            if (inside(x, y, AUDIO_ROW_X, MUSIC_Y, AUDIO_ROW_WIDTH, AUDIO_ROW_HEIGHT)) audio.toggleMusic();
+            else if (inside(x, y, AUDIO_ROW_X, EFFECTS_Y, AUDIO_ROW_WIDTH, AUDIO_ROW_HEIGHT)) audio.toggleEffects();
+            else if (inside(x, y, HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.HOME;
             return;
         }
         if (page == Page.MAPS) {
@@ -170,21 +186,28 @@ public final class FrontierLights extends ApplicationAdapter {
         }
         if (inside(x, y, 22, 18, ACTION_WIDTH, 46)) {
             if (selected >= 0) {
-                notice = game.upgrade(selected) ? "Улучшение установлено." : "Улучшение недоступно.";
+                boolean upgraded = game.upgrade(selected);
+                if (upgraded) audio.placed();
+                notice = upgraded ? "Улучшение установлено." : "Улучшение недоступно.";
             } else {
-                notice = game.repair() ? "Маяк отремонтирован." : "Ремонт повреждённого маяка стоит 25 деталей.";
+                boolean repaired = game.repair();
+                if (repaired) audio.placed();
+                notice = repaired ? "Маяк отремонтирован." : "Ремонт повреждённого маяка стоит 25 деталей.";
             }
         } else if (inside(x, y, START_X, 18, START_WIDTH, 46)) {
             notice = "";
             selected = -1;
             game.startWave();
+            audio.waveStarted();
         } else {
             for (int i = 0; i < game.field.pads.length; i++) {
                 float dx = game.field.pads[i][0] - x;
                 float dy = game.field.pads[i][1] - y;
                 if (dx * dx + dy * dy > 30 * 30) continue;
                 if (game.towers[i] == null) {
-                    notice = game.place(i, buildKind) ? "Установка готова." : "Не хватает деталей.";
+                    boolean placed = game.place(i, buildKind);
+                    if (placed) audio.placed();
+                    notice = placed ? "Установка готова." : "Не хватает деталей.";
                 }
                 selected = game.towers[i] == null ? -1 : i;
                 return;
@@ -213,12 +236,26 @@ public final class FrontierLights extends ApplicationAdapter {
         shapes.rect(0, 0, WIDTH, 220);
         if (page == Page.HOME) {
             button(HOME_X, PLAY_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, MINT);
-            button(HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, PATH);
+            button(HOME_X, GUIDE_Y, SECONDARY_WIDTH, HOME_BUTTON_HEIGHT, PATH);
+            button(SETTINGS_X, GUIDE_Y, SECONDARY_WIDTH, HOME_BUTTON_HEIGHT, PATH);
+        } else if (page == Page.SETTINGS) {
+            shapes.setColor(PANEL);
+            shapes.rect(HOME_X, 295, HOME_WIDTH, 355);
+            audioRow(MUSIC_Y, audio.musicEnabled());
+            audioRow(EFFECTS_Y, audio.effectsEnabled());
+            button(HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, MINT);
         } else {
             shapes.setColor(PANEL);
             shapes.rect(HOME_X, 150, HOME_WIDTH, 580);
             button(HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, MINT);
         }
+    }
+
+    private void audioRow(int y, boolean enabled) {
+        shapes.setColor(PATH);
+        shapes.rect(AUDIO_ROW_X, y, AUDIO_ROW_WIDTH, AUDIO_ROW_HEIGHT);
+        shapes.setColor(enabled ? MINT : SEA);
+        shapes.rect(393, y + 20, 86, 36);
     }
 
     private void drawFrontPageLabels() {
@@ -227,7 +264,16 @@ public final class FrontierLights extends ApplicationAdapter {
             label(titleFont, "РУБЕЖА", HOME_X, 701, HOME_WIDTH, Align.left, 1, GOLD);
             label("Защити маяк от роботов", HOME_X + 2, 626, HOME_WIDTH - 4, Align.left, 1.15f, INK);
             label("ИГРАТЬ", HOME_X, PLAY_Y + 38, HOME_WIDTH, Align.center, 1.55f, SEA);
-            label("КАК ИГРАТЬ", HOME_X, GUIDE_Y + 37, HOME_WIDTH, Align.center, 1.30f, INK);
+            label("КАК ИГРАТЬ", HOME_X, GUIDE_Y + 37, SECONDARY_WIDTH, Align.center, 1.26f, INK);
+            label("НАСТРОЙКИ", SETTINGS_X, GUIDE_Y + 37, SECONDARY_WIDTH, Align.center, 1.26f, INK);
+            return;
+        }
+
+        if (page == Page.SETTINGS) {
+            label("НАСТРОЙКИ", HOME_X, 614, HOME_WIDTH, Align.center, 1.9f, INK);
+            audioLabel("МУЗЫКА", "Фоновая музыка", MUSIC_Y, audio.musicEnabled());
+            audioLabel("ЗВУКИ", "Выстрелы и игровые сигналы", EFFECTS_Y, audio.effectsEnabled());
+            label("В ГЛАВНОЕ МЕНЮ", HOME_X, GUIDE_Y + 37, HOME_WIDTH, Align.center, 1.25f, SEA);
             return;
         }
 
@@ -241,6 +287,12 @@ public final class FrontierLights extends ApplicationAdapter {
         guideStep("Дойди до восьмой волны", "Победи Бастиона. При половине прочности",
             "он ускоряется и зовёт подкрепление.", 288);
         label("В ГЛАВНОЕ МЕНЮ", HOME_X, GUIDE_Y + 37, HOME_WIDTH, Align.center, 1.25f, SEA);
+    }
+
+    private void audioLabel(String title, String detail, int y, boolean enabled) {
+        label(title, 82, y + 57, 295, Align.left, 1.2f, INK);
+        label(detail, 82, y + 30, 295, Align.left, .92f, INK);
+        label(enabled ? "ВКЛ." : "ВЫКЛ.", 393, y + 46, 86, Align.center, 1.05f, enabled ? SEA : INK);
     }
 
     private void guideStep(String heading, String lineOne, String lineTwo, int top) {
@@ -273,15 +325,27 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     @Override public void pause() {
+        audio.pause();
         if (page == Page.GAME && game.phase == Defense.Phase.WAVE) paused = true;
+    }
+
+    @Override public void resume() {
+        audio.resume();
     }
 
     @Override public void render() {
         if (!paused) {
             float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
-            if (page == Page.GAME) game.update(delta);
+            audio.update(delta);
+            if (page == Page.GAME) {
+                int hull = game.hull;
+                game.update(delta);
+                if (game.fired) audio.fired();
+                if (game.hull < hull) audio.beaconHit();
+            }
             mapTime = (mapTime + delta) % 600;
         }
+        audio.setBattleMix(page == Page.GAME && game.phase == Defense.Phase.WAVE && !paused);
         ScreenUtils.clear(SEA.r, SEA.g, SEA.b, 1);
         viewport.apply();
         shapes.setProjectionMatrix(viewport.getCamera().combined);
@@ -289,7 +353,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        boolean frontPage = page == Page.HOME || page == Page.GUIDE;
+        boolean frontPage = page == Page.HOME || page == Page.GUIDE || page == Page.SETTINGS;
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         if (frontPage) {
             drawFrontPage();
@@ -513,6 +577,7 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     @Override public void dispose() {
+        audio.dispose();
         titleFont.dispose();
         font.dispose();
         batch.dispose();

@@ -165,6 +165,7 @@ final class Defense {
     int wave;
     int hull = MAX_HULL;
     int credits = 100;
+    boolean fired;
     private int remaining;
     private int spawned;
     private float spawnDelay;
@@ -219,6 +220,7 @@ final class Defense {
     }
 
     void update(float dt) {
+        fired = false;
         for (int i = impacts.size() - 1; i >= 0; i--) {
             Impact impact = impacts.get(i);
             impact.remaining -= dt;
@@ -304,6 +306,7 @@ final class Defense {
         }
         if (target == null) return;
 
+        fired = true;
         tower.targetX = target.x;
         tower.targetY = target.y;
         tower.aimed = true;
