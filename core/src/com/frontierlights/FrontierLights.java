@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -34,6 +35,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
     private final FitViewport viewport = new FitViewport(WIDTH, HEIGHT);
     private final Vector2 touch = new Vector2();
+    private final GlyphLayout labelLayout = new GlyphLayout();
     private Defense game = new Defense();
     private ShapeRenderer shapes;
     private SpriteBatch batch;
@@ -69,11 +71,11 @@ public final class FrontierLights extends ApplicationAdapter {
 
     private BitmapFont createFont() {
         FreeTypeFontGenerator generator =
-            new FreeTypeFontGenerator(Gdx.files.internal("fonts/Montserrat.ttf"));
+            new FreeTypeFontGenerator(Gdx.files.internal("fonts/GolosText.ttf"));
         try {
             FreeTypeFontGenerator.FreeTypeFontParameter style =
                 new FreeTypeFontGenerator.FreeTypeFontParameter();
-            style.size = 17;
+            style.size = 21;
             style.characters +=
                 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
             style.minFilter = Texture.TextureFilter.Linear;
@@ -278,7 +280,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
     private void drawLabels() {
         label("ОГНИ РУБЕЖА", 22, 782, 420, Align.left, 1.65f, INK);
-        label("ПРОЧНОСТЬ  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1f, INK);
+        label("МАЯК  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1.15f, INK);
         label("ДЕТАЛИ  " + game.credits, 184, 741, 120, Align.left, 1.15f, GOLD);
         label("ВОЛНА  " + game.wave + "/" + Defense.WAVES,
             321, 741, 120, Align.left, 1.15f, INK);
@@ -292,7 +294,7 @@ public final class FrontierLights extends ApplicationAdapter {
         }
 
         if (game.phase != Defense.Phase.BUILD) return;
-        String help = notice.isEmpty() ? "Выберите установку и нажмите на свободную площадку." : notice;
+        String help = notice.isEmpty() ? "Выберите установку и свободную площадку." : notice;
         label(help, 22, 148, 516, Align.center, 1.05f, INK);
         label("ТУРЕЛЬ  45", 22, 110, 159, Align.center, 1.13f,
             buildKind == Defense.Kind.TURRET ? SEA : INK);
@@ -330,8 +332,13 @@ public final class FrontierLights extends ApplicationAdapter {
 
     private void label(String text, float x, float y, float width, int alignment, float size, Color color) {
         font.getData().setScale(size);
-        font.setColor(color);
-        font.draw(batch, text, x, y, width, alignment, false);
+        labelLayout.setText(font, text, color, 0, Align.left, false);
+        if (labelLayout.width > width) {
+            font.getData().setScale(size * width / labelLayout.width);
+            labelLayout.setText(font, text, color, 0, Align.left, false);
+        }
+        float left = alignment == Align.center ? x + (width - labelLayout.width) / 2f : x;
+        font.draw(batch, labelLayout, left, y);
     }
 
     @Override public void dispose() {
