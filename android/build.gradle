@@ -1,0 +1,56 @@
+apply plugin: 'com.android.application'
+
+def nativeLibraries = ['gdx']
+def architectures = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
+def nativeDir = layout.buildDirectory.dir('generated/jniLibs')
+
+configurations { natives }
+
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
+    nativeLibraries.each { library ->
+        architectures.each { abi ->
+            natives "com.badlogicgames.gdx:${library}-platform:$gdxVersion:natives-$abi"
+        }
+    }
+}
+
+android {
+    namespace 'com.frontierlights'
+    compileSdk 33
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.frontierlights'
+        minSdk 23
+        targetSdk 33
+        versionCode 1
+        versionName '1.0'
+    }
+
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        assets.srcDirs = ['../assets']
+        jniLibs.srcDir(nativeDir)
+    }
+}
+
+tasks.register('extractNatives', Sync) {
+    into(nativeDir)
+    architectures.each { abi ->
+        into(abi) {
+            from {
+                configurations.natives.files.findAll {
+                    it.name.endsWith("-natives-${abi}.jar")
+                }.collect { zipTree(it) }
+            }
+            include '*.so'
+        }
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn('extractNatives')
+}

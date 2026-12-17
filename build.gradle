@@ -1,0 +1,44 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.1.2'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+ext.gdxVersion = '1.12.1'
+
+project(':core') {
+    apply plugin: 'java-library'
+    dependencies {
+        api "com.badlogicgames.gdx:gdx:$gdxVersion"
+    }
+}
+
+project(':desktop') {
+    apply plugin: 'application'
+    dependencies {
+        implementation project(':core')
+        implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
+        ['gdx'].each { library ->
+            runtimeOnly "com.badlogicgames.gdx:${library}-platform:$gdxVersion:natives-desktop"
+        }
+    }
+}
+
+configure([project(':core'), project(':desktop')]) {
+    java {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    sourceSets.main.java.srcDirs = ['src']
+}

@@ -1,0 +1,2 @@
+rootProject.name = 'FrontierLights'
+include 'android', 'core', 'desktop'
