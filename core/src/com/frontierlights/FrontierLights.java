@@ -18,6 +18,8 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 
 public final class FrontierLights extends ApplicationAdapter {
+    private enum Page { HOME, GUIDE, MAPS, GAME }
+
     private static final int WIDTH = 560;
     private static final int HEIGHT = 800;
     private static final Color SEA = Color.valueOf("0A202A");
@@ -39,27 +41,35 @@ public final class FrontierLights extends ApplicationAdapter {
     private static final int ACTION_WIDTH = 180;
     private static final int START_X = 212;
     private static final int START_WIDTH = 326;
+    private static final int HOME_X = 39;
+    private static final int HOME_WIDTH = 482;
+    private static final int PLAY_Y = 129;
+    private static final int GUIDE_Y = 56;
+    private static final int HOME_BUTTON_HEIGHT = 58;
 
     private final FitViewport viewport = new FitViewport(WIDTH, HEIGHT);
     private final Vector2 touch = new Vector2();
     private final GlyphLayout labelLayout = new GlyphLayout();
     private final Coast coast = new Coast();
+    private final HarborTitle harborTitle = new HarborTitle();
     private final RobotArt robotArt = new RobotArt();
     private Defense game = new Defense(Battlefield.COAST);
     private ShapeRenderer shapes;
     private SpriteBatch batch;
     private BitmapFont font;
+    private BitmapFont titleFont;
     private Defense.Kind buildKind = Defense.Kind.TURRET;
     private int selected = -1;
     private boolean paused;
-    private boolean choosingMap = true;
+    private boolean confirmExit;
+    private Page page = Page.HOME;
     private float mapTime;
     private String notice = "";
 
     @Override public void create() {
         shapes = new ShapeRenderer();
         batch = new SpriteBatch();
-        font = createFont();
+        createFonts();
         Gdx.input.setCatchKey(Input.Keys.BACK, true);
         Gdx.input.setInputProcessor(new InputAdapter() {
             @Override public boolean touchUp(int x, int y, int pointer, int button) {
@@ -71,8 +81,16 @@ public final class FrontierLights extends ApplicationAdapter {
             }
 
             @Override public boolean keyDown(int key) {
-                if (key == Input.Keys.P || key == Input.Keys.ESCAPE || key == Input.Keys.BACK) {
-                    if (game.phase == Defense.Phase.WAVE) paused = !paused;
+                if (key == Input.Keys.ESCAPE || key == Input.Keys.BACK) {
+                    if (page == Page.GUIDE || page == Page.MAPS) page = Page.HOME;
+                    else if (page == Page.GAME && confirmExit) confirmExit = false;
+                    else if (page == Page.GAME && game.phase == Defense.Phase.WAVE) paused = !paused;
+                    else if (page == Page.HOME) Gdx.app.exit();
+                    return true;
+                }
+                if (key == Input.Keys.P && page == Page.GAME && game.phase == Defense.Phase.WAVE) {
+                    if (confirmExit) confirmExit = false;
+                    else paused = !paused;
                     return true;
                 }
                 return false;
@@ -80,7 +98,7 @@ public final class FrontierLights extends ApplicationAdapter {
         });
     }
 
-    private BitmapFont createFont() {
+    private void createFonts() {
         FreeTypeFontGenerator generator =
             new FreeTypeFontGenerator(Gdx.files.internal("fonts/GolosText.ttf"));
         try {
@@ -91,35 +109,54 @@ public final class FrontierLights extends ApplicationAdapter {
                 "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
             style.minFilter = Texture.TextureFilter.Linear;
             style.magFilter = Texture.TextureFilter.Linear;
-            return generator.generateFont(style);
+            font = generator.generateFont(style);
+            style.size = 72;
+            style.characters = " ОГНИРУБЕЖА";
+            titleFont = generator.generateFont(style);
         } finally {
             generator.dispose();
         }
     }
 
     private void tap(float x, float y) {
-        if (choosingMap) {
+        if (page == Page.HOME) {
+            if (inside(x, y, HOME_X, PLAY_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.MAPS;
+            else if (inside(x, y, HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.GUIDE;
+            return;
+        }
+        if (page == Page.GUIDE) {
+            if (inside(x, y, HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT)) page = Page.HOME;
+            return;
+        }
+        if (page == Page.MAPS) {
             for (Battlefield field : Battlefield.ALL) {
                 if (inside(x, y, mapButtonX(field), BUILD_Y, MAP_BUTTON_WIDTH, BUILD_HEIGHT)) {
                     if (game.field != field) game = new Defense(field);
                     return;
                 }
             }
-            if (inside(x, y, 22, 18, 516, 46)) choosingMap = false;
+            if (inside(x, y, START_X, 18, START_WIDTH, 46)) page = Page.GAME;
+            else if (inside(x, y, 22, 18, ACTION_WIDTH, 46)) page = Page.HOME;
             return;
         }
         if (game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS) {
-            if (inside(x, y, 132, 313, 296, 57)) {
-                game = new Defense(game.field);
-                choosingMap = true;
-                buildKind = Defense.Kind.TURRET;
-                selected = -1;
-                notice = "";
+            if (inside(x, y, 84, 313, 170, 57) || inside(x, y, 266, 313, 210, 57)) {
+                resetMatch(x < 260 ? Page.HOME : Page.MAPS);
+            }
+            return;
+        }
+        if (paused) {
+            if (inside(x, y, 84, 313, 170, 57)) {
+                if (confirmExit) confirmExit = false;
+                else confirmExit = true;
+            } else if (inside(x, y, 266, 313, 210, 57)) {
+                if (confirmExit) resetMatch(Page.HOME);
+                else paused = false;
             }
             return;
         }
         if (game.phase == Defense.Phase.WAVE) {
-            if (paused || inside(x, y, 457, 739, 81, 43)) paused = !paused;
+            if (inside(x, y, 457, 739, 81, 43)) paused = true;
             return;
         }
 
@@ -156,8 +193,62 @@ public final class FrontierLights extends ApplicationAdapter {
         }
     }
 
+    private void resetMatch(Page nextPage) {
+        game = new Defense(game.field);
+        page = nextPage;
+        paused = false;
+        confirmExit = false;
+        buildKind = Defense.Kind.TURRET;
+        selected = -1;
+        notice = "";
+    }
+
     private int mapButtonX(Battlefield field) {
         return 22 + field.ordinal() * (MAP_BUTTON_WIDTH + MAP_BUTTON_GAP);
+    }
+
+    private void drawFrontPage() {
+        harborTitle.draw(shapes, mapTime);
+        shapes.setColor(SEA);
+        shapes.rect(0, 0, WIDTH, 220);
+        if (page == Page.HOME) {
+            button(HOME_X, PLAY_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, MINT);
+            button(HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, PATH);
+        } else {
+            shapes.setColor(PANEL);
+            shapes.rect(HOME_X, 150, HOME_WIDTH, 580);
+            button(HOME_X, GUIDE_Y, HOME_WIDTH, HOME_BUTTON_HEIGHT, MINT);
+        }
+    }
+
+    private void drawFrontPageLabels() {
+        if (page == Page.HOME) {
+            label(titleFont, "ОГНИ", HOME_X, 771, HOME_WIDTH, Align.left, 1, INK);
+            label(titleFont, "РУБЕЖА", HOME_X, 701, HOME_WIDTH, Align.left, 1, GOLD);
+            label("Защити маяк от роботов", HOME_X + 2, 626, HOME_WIDTH - 4, Align.left, 1.15f, INK);
+            label("ИГРАТЬ", HOME_X, PLAY_Y + 38, HOME_WIDTH, Align.center, 1.55f, SEA);
+            label("КАК ИГРАТЬ", HOME_X, GUIDE_Y + 37, HOME_WIDTH, Align.center, 1.30f, INK);
+            return;
+        }
+
+        label("КАК ИГРАТЬ", HOME_X, 696, HOME_WIDTH, Align.center, 1.9f, INK);
+        guideStep("Построй оборону", "Выбери установку и нажми на свободную",
+            "площадку вдоль маршрута.", 618);
+        guideStep("Начни волну", "Установки атакуют сами. Останови роботов,",
+            "пока они не добрались до маяка.", 508);
+        guideStep("Трать детали между волнами", "За уничтоженных роботов дают детали.",
+            "Улучшай установки или ремонтируй маяк.", 398);
+        guideStep("Дойди до восьмой волны", "Победи Бастиона. При половине прочности",
+            "он ускоряется и зовёт подкрепление.", 288);
+        label("В ГЛАВНОЕ МЕНЮ", HOME_X, GUIDE_Y + 37, HOME_WIDTH, Align.center, 1.25f, SEA);
+    }
+
+    private void guideStep(String heading, String lineOne, String lineTwo, int top) {
+        int x = HOME_X + 25;
+        int width = HOME_WIDTH - 50;
+        label(heading, x, top, width, Align.left, 1.25f, GOLD);
+        label(lineOne, x, top - 36, width, Align.left, 1.04f, INK);
+        label(lineTwo, x, top - 62, width, Align.left, 1.04f, INK);
     }
 
     private int buildButtonX(Defense.Kind kind) {
@@ -182,13 +273,13 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     @Override public void pause() {
-        if (game.phase == Defense.Phase.WAVE) paused = true;
+        if (page == Page.GAME && game.phase == Defense.Phase.WAVE) paused = true;
     }
 
     @Override public void render() {
         if (!paused) {
             float delta = Math.min(Gdx.graphics.getDeltaTime(), .05f);
-            game.update(delta);
+            if (page == Page.GAME) game.update(delta);
             mapTime = (mapTime + delta) % 600;
         }
         ScreenUtils.clear(SEA.r, SEA.g, SEA.b, 1);
@@ -198,21 +289,29 @@ public final class FrontierLights extends ApplicationAdapter {
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        boolean frontPage = page == Page.HOME || page == Page.GUIDE;
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        coast.draw(shapes, game.field, mapTime);
-        drawSelectedRange();
-        drawTowers();
-        for (Defense.Robot robot : game.robots) robotArt.draw(shapes, robot);
-        for (Defense.Impact impact : game.impacts) robotArt.drawImpact(shapes, impact);
-        drawControls();
+        if (frontPage) {
+            drawFrontPage();
+        } else {
+            coast.draw(shapes, game.field, mapTime);
+            drawSelectedRange();
+            drawTowers();
+            for (Defense.Robot robot : game.robots) robotArt.draw(shapes, robot);
+            for (Defense.Impact impact : game.impacts) robotArt.drawImpact(shapes, impact);
+            drawControls();
+        }
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.begin();
-        drawLabels();
+        if (frontPage) drawFrontPageLabels();
+        else drawLabels();
         batch.end();
 
-        if (paused || game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS) drawOverlay();
+        if (page == Page.GAME && (paused || game.phase == Defense.Phase.WIN || game.phase == Defense.Phase.LOSS)) {
+            drawOverlay();
+        }
     }
 
     private void drawSelectedRange() {
@@ -287,11 +386,12 @@ public final class FrontierLights extends ApplicationAdapter {
         shapes.setColor(game.hull > 4 ? MINT : RED);
         shapes.rect(22, 714, 150 * game.hull / (float) Defense.MAX_HULL, 3);
 
-        if (choosingMap) {
+        if (page == Page.MAPS) {
             for (Battlefield field : Battlefield.ALL) {
                 button(mapButtonX(field), BUILD_Y, MAP_BUTTON_WIDTH, BUILD_HEIGHT, field == game.field ? GOLD : PATH);
             }
-            button(22, 18, 516, 46, MINT);
+            button(22, 18, ACTION_WIDTH, 46, PATH);
+            button(START_X, 18, START_WIDTH, 46, MINT);
         } else if (game.phase == Defense.Phase.BUILD) {
             for (Defense.Kind kind : Defense.Kind.ALL) {
                 button(buildButtonX(kind), BUILD_Y, BUILD_WIDTH, BUILD_HEIGHT, buildKind == kind ? towerColor(kind) : PATH);
@@ -324,17 +424,18 @@ public final class FrontierLights extends ApplicationAdapter {
         label("ОГНИ РУБЕЖА", 22, 782, 420, Align.left, 1.65f, INK);
         label("МАЯК  " + game.hull + "/" + Defense.MAX_HULL, 22, 741, 150, Align.left, 1.15f, INK);
         label("ДЕТАЛИ  " + game.credits, 184, 741, 120, Align.left, 1.15f, GOLD);
-        String header = choosingMap ? game.field.name : "ВОЛНА  " + game.wave + "/" + Defense.WAVES;
-        label(header, 321, 741, choosingMap ? 215 : 120, Align.left, 1.15f, INK);
+        String header = page == Page.MAPS ? game.field.name : "ВОЛНА  " + game.wave + "/" + Defense.WAVES;
+        label(header, 321, 741, page == Page.MAPS ? 215 : 120, Align.left, 1.15f, INK);
         label("МАЯК", 467, 585, 100, Align.center, 1f, INK);
 
-        if (choosingMap) {
+        if (page == Page.MAPS) {
             label(game.field.description, 22, 148, 516, Align.center, 1.05f, INK);
             for (Battlefield field : Battlefield.ALL) {
                 label(field.name, mapButtonX(field) + 4, 108, MAP_BUTTON_WIDTH - 8, Align.center, 1.05f,
                     field == game.field ? SEA : INK);
             }
-            label("ИГРАТЬ НА ЭТОЙ КАРТЕ", 22, 49, 516, Align.center, 1.25f, SEA);
+            label("НАЗАД", 22, 49, ACTION_WIDTH, Align.center, 1.12f, INK);
+            label("ИГРАТЬ НА ЭТОЙ КАРТЕ", START_X + 5, 49, START_WIDTH - 10, Align.center, 1.15f, SEA);
             return;
         }
 
@@ -377,32 +478,42 @@ public final class FrontierLights extends ApplicationAdapter {
         shapes.rect(0, 0, WIDTH, HEIGHT);
         shapes.setColor(PANEL);
         shapes.rect(66, 284, 428, 227);
-        button(132, 313, 296, 57, MINT);
+        button(84, 313, 170, 57, PATH);
+        button(266, 313, 210, 57, confirmExit ? RED : MINT);
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
         batch.begin();
-        String title = paused ? "ПАУЗА" : game.phase == Defense.Phase.WIN ? "МАЯК ЗАЩИЩЁН" : "МАЯК ПОТЕРЯН";
+        String title = confirmExit ? "ВЫЙТИ ИЗ ПАРТИИ?" : paused ? "ПАУЗА" :
+            game.phase == Defense.Phase.WIN ? "МАЯК ЗАЩИЩЁН" : "МАЯК ПОТЕРЯН";
         label(title, 66, 463, 428, Align.center, 1.85f, INK);
-        String subtitle = paused ? "Нажмите, чтобы вернуться в игру." :
+        String subtitle = confirmExit ? "Текущая партия завершится." : paused ? "Волна продолжится с этого места." :
             game.phase == Defense.Phase.WIN ? "Все восемь волн отражены." : "Поражение. Волна " + game.wave + ".";
         label(subtitle, 66, 416, 428, Align.center, 1.15f, MUTED);
-        label(paused ? "ПРОДОЛЖИТЬ" : "К ВЫБОРУ КАРТЫ", 132, 348, 296, Align.center, 1.3f, SEA);
+        label(confirmExit ? "ОТМЕНА" : "В МЕНЮ", 88, 348, 162, Align.center, 1.1f, INK);
+        String action = confirmExit ? "ВЫЙТИ" : paused ? "ПРОДОЛЖИТЬ" : "К ВЫБОРУ КАРТЫ";
+        label(action, 271, 348, 200, Align.center, 1.1f, SEA);
         batch.end();
     }
 
     private void label(String text, float x, float y, float width, int alignment, float size, Color color) {
-        font.getData().setScale(size);
-        labelLayout.setText(font, text, color, 0, Align.left, false);
+        label(font, text, x, y, width, alignment, size, color);
+    }
+
+    private void label(BitmapFont typeface, String text, float x, float y, float width,
+                       int alignment, float size, Color color) {
+        typeface.getData().setScale(size);
+        labelLayout.setText(typeface, text, color, 0, Align.left, false);
         if (labelLayout.width > width) {
-            font.getData().setScale(size * width / labelLayout.width);
-            labelLayout.setText(font, text, color, 0, Align.left, false);
+            typeface.getData().setScale(size * width / labelLayout.width);
+            labelLayout.setText(typeface, text, color, 0, Align.left, false);
         }
         float left = alignment == Align.center ? x + (width - labelLayout.width) / 2f : x;
-        font.draw(batch, labelLayout, left, y);
+        typeface.draw(batch, labelLayout, left, y);
     }
 
     @Override public void dispose() {
+        titleFont.dispose();
         font.dispose();
         batch.dispose();
         shapes.dispose();
