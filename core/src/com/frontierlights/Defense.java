@@ -128,7 +128,7 @@ final class Defense {
             while (next < route.count()) {
                 float dx = route.x(next) - x;
                 float dy = route.y(next) - y;
-                float distance = Math.abs(dx) + Math.abs(dy);
+                float distance = (float) Math.hypot(dx, dy);
                 if (travel < distance) {
                     x += dx / distance * travel;
                     y += dy / distance * travel;

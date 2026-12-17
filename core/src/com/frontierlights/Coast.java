@@ -47,7 +47,7 @@ final class Coast {
         drawTerrain(shapes, beach[field.ordinal()]);
         for (Battlefield.Route route : field.routes) roadStroke(shapes, route, 38, ROAD_EDGE);
         for (Battlefield.Route route : field.routes) roadStroke(shapes, route, 27, ROAD);
-        for (Battlefield.Route route : field.routes) drawRouteMarkers(shapes, route);
+        for (int i = 0; i < field.routes.length; i++) drawRouteMarkers(shapes, field.routes, i);
         drawBeacon(shapes, time);
     }
 
@@ -110,16 +110,29 @@ final class Coast {
         }
     }
 
-    private void drawRouteMarkers(ShapeRenderer shapes, Battlefield.Route route) {
+    private void drawRouteMarkers(ShapeRenderer shapes, Battlefield.Route[] routes, int routeIndex) {
+        Battlefield.Route route = routes[routeIndex];
         shapes.setColor(ROAD_MARK);
+        boolean stripe = false;
+        float stripeRemaining = 18;
         for (int i = 1; i < route.count(); i++) {
+            if (alreadyMarked(routes, routeIndex, i)) continue;
             float x = route.x(i - 1), y = route.y(i - 1);
             float dx = route.x(i) - x, dy = route.y(i) - y;
-            float length = Math.abs(dx) + Math.abs(dy);
-            for (float mark = 20; mark + 9 < length - 10; mark += 21) {
-                float end = mark + 9;
-                shapes.rectLine(x + dx * mark / length, y + dy * mark / length,
-                    x + dx * end / length, y + dy * end / length, 1.5f);
+            float length = route.segmentLength(i - 1);
+            for (float along = 0; along < length - .001f;) {
+                float step = Math.min(stripeRemaining, length - along);
+                float end = along + step;
+                if (stripe) {
+                    shapes.rectLine(x + dx * along / length, y + dy * along / length,
+                        x + dx * end / length, y + dy * end / length, 1.5f);
+                }
+                stripeRemaining -= step;
+                along = end;
+                if (stripeRemaining <= .001f) {
+                    stripe = !stripe;
+                    stripeRemaining = stripe ? 9 : 12;
+                }
             }
         }
 
@@ -127,6 +140,18 @@ final class Coast {
         float dx = Math.signum(route.x(1) - x), dy = Math.signum(route.y(1) - y);
         shapes.setColor(LAMP);
         shapes.triangle(x - dy * 6, y + dx * 6, x + dy * 6, y - dx * 6, x + dx * 9, y + dy * 9);
+    }
+
+    private boolean alreadyMarked(Battlefield.Route[] routes, int routeIndex, int end) {
+        Battlefield.Route route = routes[routeIndex];
+        for (int i = 0; i < routeIndex; i++) {
+            Battlefield.Route earlier = routes[i];
+            for (int j = 1; j < earlier.count(); j++) {
+                if (route.x(end - 1) == earlier.x(j - 1) && route.y(end - 1) == earlier.y(j - 1)
+                    && route.x(end) == earlier.x(j) && route.y(end) == earlier.y(j)) return true;
+            }
+        }
+        return false;
     }
 
     private void roadStroke(ShapeRenderer shapes, Battlefield.Route route, float width, Color color) {

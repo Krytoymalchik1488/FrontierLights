@@ -33,6 +33,9 @@ public final class FrontierLights extends ApplicationAdapter {
     private static final int BUILD_Y = 78;
     private static final int BUILD_HEIGHT = 46;
     private static final int BUILD_WIDTH = 123;
+    private static final int MAP_BUTTON_GAP = 8;
+    private static final int MAP_BUTTON_WIDTH = (516 - (Battlefield.ALL.length - 1) * MAP_BUTTON_GAP)
+        / Battlefield.ALL.length;
     private static final int ACTION_WIDTH = 180;
     private static final int START_X = 212;
     private static final int START_WIDTH = 326;
@@ -97,7 +100,7 @@ public final class FrontierLights extends ApplicationAdapter {
     private void tap(float x, float y) {
         if (choosingMap) {
             for (Battlefield field : Battlefield.ALL) {
-                if (inside(x, y, mapButtonX(field), BUILD_Y, 164, BUILD_HEIGHT)) {
+                if (inside(x, y, mapButtonX(field), BUILD_Y, MAP_BUTTON_WIDTH, BUILD_HEIGHT)) {
                     if (game.field != field) game = new Defense(field);
                     return;
                 }
@@ -154,7 +157,7 @@ public final class FrontierLights extends ApplicationAdapter {
     }
 
     private int mapButtonX(Battlefield field) {
-        return 22 + field.ordinal() * 176;
+        return 22 + field.ordinal() * (MAP_BUTTON_WIDTH + MAP_BUTTON_GAP);
     }
 
     private int buildButtonX(Defense.Kind kind) {
@@ -286,7 +289,7 @@ public final class FrontierLights extends ApplicationAdapter {
 
         if (choosingMap) {
             for (Battlefield field : Battlefield.ALL) {
-                button(mapButtonX(field), BUILD_Y, 164, BUILD_HEIGHT, field == game.field ? GOLD : PATH);
+                button(mapButtonX(field), BUILD_Y, MAP_BUTTON_WIDTH, BUILD_HEIGHT, field == game.field ? GOLD : PATH);
             }
             button(22, 18, 516, 46, MINT);
         } else if (game.phase == Defense.Phase.BUILD) {
@@ -328,7 +331,7 @@ public final class FrontierLights extends ApplicationAdapter {
         if (choosingMap) {
             label(game.field.description, 22, 148, 516, Align.center, 1.05f, INK);
             for (Battlefield field : Battlefield.ALL) {
-                label(field.name, mapButtonX(field) + 4, 108, 156, Align.center, 1.05f,
+                label(field.name, mapButtonX(field) + 4, 108, MAP_BUTTON_WIDTH - 8, Align.center, 1.05f,
                     field == game.field ? SEA : INK);
             }
             label("ИГРАТЬ НА ЭТОЙ КАРТЕ", 22, 49, 516, Align.center, 1.25f, SEA);
